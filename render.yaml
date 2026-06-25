@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: fkipbook
+    runtime: node
+    buildCommand: npm install
+    startCommand: npm start
+    disk:
+      name: fkipbook-data
+      mountPath: /app/data
+      sizeGB: 1
