@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FkipBook – Lecture</title>
+  <link rel="stylesheet" href="/css/viewer.css">
+</head>
+<body>
+  <div id="viewer-shell">
+    <div id="top-bar">
+      <span id="pdf-title">Chargement…</span>
+      <div id="page-info">
+        <span id="current-spread">–</span>
+        <span> / </span>
+        <span id="total-pages">–</span>
+      </div>
+    </div>
+
+    <div id="book-container">
+      <button class="nav-btn" id="prev-btn" aria-label="Page précédente">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+
+      <div id="spread">
+        <canvas id="left-canvas"></canvas>
+        <div id="page-separator"></div>
+        <canvas id="right-canvas"></canvas>
+      </div>
+
+      <button class="nav-btn" id="next-btn" aria-label="Page suivante">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 18l6-6-6-6"/></svg>
+      </button>
+    </div>
+
+    <div id="loading-overlay">
+      <div class="spinner"></div>
+      <p>Chargement du PDF…</p>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="/js/viewer.js"></script>
+</body>
+</html>

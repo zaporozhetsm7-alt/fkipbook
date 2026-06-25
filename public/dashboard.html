@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FkipBook – Dashboard</title>
+  <link rel="stylesheet" href="/css/main.css">
+  <link rel="stylesheet" href="/css/dashboard.css">
+</head>
+<body>
+  <div id="dashboard">
+    <header class="dash-header">
+      <div class="brand-small">📖 FkipBook</div>
+      <div id="pdf-info">
+        <h1 id="pdf-name">–</h1>
+        <span id="pdf-date" class="muted">–</span>
+      </div>
+    </header>
+
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-value" id="stat-visitors">–</div>
+        <div class="stat-label">Lecteurs uniques</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="stat-pageviews">–</div>
+        <div class="stat-label">Pages vues</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="stat-pages">–</div>
+        <div class="stat-label">Pages dans le PDF</div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>Temps moyen par page (secondes)</h2>
+      <div id="chart-container">
+        <canvas id="time-chart"></canvas>
+      </div>
+      <div id="no-data" hidden class="muted center">Pas encore de données de lecture.</div>
+    </div>
+
+    <div class="section">
+      <h2>Visites récentes</h2>
+      <table id="visits-table">
+        <thead>
+          <tr>
+            <th>Session</th>
+            <th>Adresse IP</th>
+            <th>Arrivée</th>
+            <th>Durée</th>
+          </tr>
+        </thead>
+        <tbody id="visits-body"></tbody>
+      </table>
+      <p id="no-visits" hidden class="muted center">Aucune visite pour l'instant.</p>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="/js/dashboard.js"></script>
+</body>
+</html>
