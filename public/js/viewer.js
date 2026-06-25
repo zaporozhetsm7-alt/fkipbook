@@ -3,49 +3,51 @@ pdfjsLib.GlobalWorkerOptions.workerSrc =
 
 const pdfId = location.pathname.split('/').pop();
 let pdfDoc = null;
-let currentSpread = 1; // left page number (always odd or 1)
+let currentSpread = 1;
 let totalPages = 0;
 let visitId = null;
 let currentPageEventId = null;
 let pageEnterTime = null;
-let sessionId = null;
+let rendering = false;
 
-// --- Session & analytics ---
-
+// --- Session ID (persists across tab reloads) ---
 function getSessionId() {
-  let id = sessionStorage.getItem('fkb_session_' + pdfId);
+  const key = 'fkb_session_' + pdfId;
+  let id = sessionStorage.getItem(key);
   if (!id) {
-    id = crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now();
-    sessionStorage.setItem('fkb_session_' + pdfId, id);
+    id = typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : Math.random().toString(36).slice(2) + Date.now().toString(36);
+    sessionStorage.setItem(key, id);
   }
   return id;
 }
 
-async function startVisit() {
-  sessionId = getSessionId();
+// --- Analytics (non-blocking, silent failures) ---
+async function api(path, body) {
   try {
-    const res = await fetch('/api/visit/start', {
+    const res = await fetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pdfId, sessionId })
+      body: JSON.stringify(body)
     });
-    const data = await res.json();
-    visitId = data.visitId;
-  } catch (e) { /* analytics non-blocking */ }
+    return await res.json();
+  } catch (e) {
+    return null;
+  }
+}
+
+async function startVisit() {
+  const sessionId = getSessionId();
+  const data = await api('/api/visit/start', { pdfId, sessionId });
+  if (data && data.visitId) visitId = data.visitId;
 }
 
 async function recordPageEnter(page) {
   if (!visitId) return;
   pageEnterTime = Date.now();
-  try {
-    const res = await fetch('/api/page/enter', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ visitId, pdfId, pageNumber: page })
-    });
-    const data = await res.json();
-    currentPageEventId = data.eventId;
-  } catch (e) {}
+  const data = await api('/api/page/enter', { visitId, pdfId, pageNumber: page });
+  if (data && data.eventId) currentPageEventId = data.eventId;
 }
 
 async function recordPageLeave() {
@@ -54,115 +56,119 @@ async function recordPageLeave() {
   const id = currentPageEventId;
   currentPageEventId = null;
   pageEnterTime = null;
-  try {
-    await fetch('/api/page/leave', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ eventId: id, duration })
-    });
-  } catch (e) {}
+  await api('/api/page/leave', { eventId: id, duration });
 }
 
-async function endVisit() {
-  await recordPageLeave();
+function endVisit() {
+  recordPageLeave();
   if (!visitId) return;
-  navigator.sendBeacon && navigator.sendBeacon('/api/visit/end',
-    new Blob([JSON.stringify({ visitId })], { type: 'application/json' }));
+  const body = JSON.stringify({ visitId });
+  if (navigator.sendBeacon) {
+    navigator.sendBeacon('/api/visit/end', new Blob([body], { type: 'application/json' }));
+  } else {
+    api('/api/visit/end', { visitId });
+  }
 }
 
 window.addEventListener('pagehide', endVisit);
 window.addEventListener('beforeunload', endVisit);
 
-// --- Rendering ---
-
-const leftCanvas = document.getElementById('left-canvas');
+// --- DOM elements ---
+const leftCanvas  = document.getElementById('left-canvas');
 const rightCanvas = document.getElementById('right-canvas');
-const prevBtn = document.getElementById('prev-btn');
-const nextBtn = document.getElementById('next-btn');
-const loadingOverlay = document.getElementById('loading-overlay');
+const prevBtn     = document.getElementById('prev-btn');
+const nextBtn     = document.getElementById('next-btn');
+const loadingOverlay  = document.getElementById('loading-overlay');
 const currentSpreadEl = document.getElementById('current-spread');
-const totalPagesEl = document.getElementById('total-pages');
-const pdfTitleEl = document.getElementById('pdf-title');
-const separator = document.getElementById('page-separator');
+const totalPagesEl    = document.getElementById('total-pages');
+const pdfTitleEl      = document.getElementById('pdf-title');
+const separator       = document.getElementById('page-separator');
 
+// --- Rendering ---
 async function renderPage(canvas, pageNum) {
   if (pageNum < 1 || pageNum > totalPages) {
-    const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
     canvas.width = 0;
+    canvas.height = 0;
     canvas.style.display = 'none';
     return;
   }
   canvas.style.display = 'block';
+
   const page = await pdfDoc.getPage(pageNum);
+  const container = document.getElementById('book-container');
+  const maxH = container.clientHeight - 48;
+  const maxW = (container.clientWidth - 160) / 2;
 
-  const containerH = document.getElementById('book-container').clientHeight - 48;
-  const containerW = (document.getElementById('book-container').clientWidth - 120) / 2;
+  const vp0 = page.getViewport({ scale: 1 });
+  const scale = Math.min(maxH / vp0.height, maxW / vp0.width, 2.5);
+  const vp = page.getViewport({ scale });
 
-  const viewport = page.getViewport({ scale: 1 });
-  const scaleH = containerH / viewport.height;
-  const scaleW = containerW / viewport.width;
-  const scale = Math.min(scaleH, scaleW, 2);
-  const scaled = page.getViewport({ scale });
+  canvas.width  = vp.width;
+  canvas.height = vp.height;
 
-  canvas.width = scaled.width;
-  canvas.height = scaled.height;
-
-  const ctx = canvas.getContext('2d');
-  await page.render({ canvasContext: ctx, viewport: scaled }).promise;
+  await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
 }
 
 async function showSpread(leftPage) {
-  await recordPageLeave();
-
+  if (rendering) return;
+  rendering = true;
   prevBtn.disabled = true;
   nextBtn.disabled = true;
 
-  const rightPage = leftPage + 1;
+  await recordPageLeave();
 
-  // Hide separator if only one page shown
+  const rightPage = leftPage + 1;
   const showRight = rightPage <= totalPages;
   separator.style.display = showRight ? 'block' : 'none';
 
-  await Promise.all([
-    renderPage(leftCanvas, leftPage),
-    renderPage(rightCanvas, showRight ? rightPage : 0)
-  ]);
+  try {
+    await Promise.all([
+      renderPage(leftCanvas, leftPage),
+      renderPage(rightCanvas, showRight ? rightPage : 0)
+    ]);
+  } catch (e) {
+    console.error('Render error:', e);
+  }
 
   currentSpread = leftPage;
-  currentSpreadEl.textContent = leftPage + (showRight ? '–' + rightPage : '');
+  currentSpreadEl.textContent = showRight ? leftPage + '–' + rightPage : String(leftPage);
   prevBtn.disabled = leftPage <= 1;
-  nextBtn.disabled = rightPage >= totalPages && leftPage >= totalPages;
+  nextBtn.disabled = leftPage + 2 > totalPages;
 
+  rendering = false;
   await recordPageEnter(leftPage);
 }
 
+// --- Navigation ---
 prevBtn.addEventListener('click', () => {
-  if (currentSpread > 1) showSpread(Math.max(1, currentSpread - 2));
+  if (!rendering && currentSpread > 1) showSpread(Math.max(1, currentSpread - 2));
 });
 nextBtn.addEventListener('click', () => {
-  const next = currentSpread + 2;
-  if (next <= totalPages) showSpread(next);
+  if (!rendering && currentSpread + 2 <= totalPages) showSpread(currentSpread + 2);
 });
 
 document.addEventListener('keydown', e => {
   if (e.key === 'ArrowRight' || e.key === 'ArrowDown') nextBtn.click();
-  if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') prevBtn.click();
+  if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')   prevBtn.click();
 });
 
-// --- Init ---
+// Keyboard hint
+const hint = document.createElement('div');
+hint.id = 'keyboard-hint';
+hint.textContent = '← → pour tourner les pages';
+document.body.appendChild(hint);
+setTimeout(() => hint.classList.add('fade'), 4000);
 
+// --- Init ---
 async function init() {
   await startVisit();
 
   try {
-    const loadingTask = pdfjsLib.getDocument(`/pdf/${pdfId}`);
-    pdfDoc = await loadingTask.promise;
+    pdfDoc = await pdfjsLib.getDocument(`/pdf/${pdfId}`).promise;
     totalPages = pdfDoc.numPages;
     totalPagesEl.textContent = totalPages;
-    pdfTitleEl.textContent = document.title;
+    document.title = 'FkipBook';
 
-    // Report page count to server
     fetch('/api/pdf/' + pdfId + '/pagecount', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -172,16 +178,10 @@ async function init() {
     loadingOverlay.style.display = 'none';
     await showSpread(1);
   } catch (err) {
-    loadingOverlay.innerHTML = '<p style="color:#ff6b6b">Erreur de chargement du PDF.</p>';
+    loadingOverlay.innerHTML =
+      '<p style="color:#ff6b6b;padding:2rem">Erreur : PDF introuvable ou invalide.</p>';
     console.error(err);
   }
 }
-
-// Keyboard hint
-const hint = document.createElement('div');
-hint.id = 'keyboard-hint';
-hint.textContent = '← → pour tourner les pages';
-document.body.appendChild(hint);
-setTimeout(() => hint.classList.add('fade'), 3500);
 
 init();
